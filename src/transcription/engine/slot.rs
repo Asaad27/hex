@@ -124,8 +124,9 @@ impl ModelSlot {
     }
 }
 
-/// Whether `model`'s catalog entry lets it stream. An imported model's entry
-/// never claims to, but its GGUF decides once it loads, so it counts here.
+/// Whether `model`'s catalog entry lets it stream. Imports that don't claim
+/// streaming in their manifest still let their GGUF decide once it loads, so
+/// every custom model counts here.
 fn defined_to_stream(model: TranscriptionModelId) -> bool {
     matches!(model, TranscriptionModelId::Custom(_)) || definition(model).streams
 }

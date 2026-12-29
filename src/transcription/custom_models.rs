@@ -1,8 +1,8 @@
 //! Labs › Use your own speech model: GGUF files the person imports from
 //! disk, beside the pinned catalog. An import is checked from its header
 //! alone (architecture, variant, languages, and tensor types every build runs
-//! on Metal and Vulkan, plus the K quants Labs › Smaller model files allows on
-//! macOS) before transcribe.cpp ever loads it, then copied into
+//! on Metal and Vulkan, plus the K quants Labs › Smaller model files allows)
+//! before transcribe.cpp ever loads it, then copied into
 //! `models/custom/` under its SHA-256, with a receipt of its size and digest
 //! and a manifest of what its metadata declared. Its ID (`custom-` and the
 //! digest's first 16 hex digits) is stable across launches and machines.
@@ -36,7 +36,7 @@ const DIGITS: usize = 16;
 const MAX_NAME_CHARS: usize = 64;
 
 /// The model families Hex's runtime handles, with the names people know.
-const ARCHITECTURES: [(&str, &str); 9] = [
+const ARCHITECTURES: [(&str, &str); 10] = [
     ("parakeet", "Parakeet"),
     ("whisper", "Whisper"),
     ("qwen3_asr", "Qwen3-ASR"),
@@ -49,6 +49,9 @@ const ARCHITECTURES: [(&str, &str); 9] = [
     // report the language it heard, so it gets no vocabulary and Auto keeps
     // every language, as any family the shared matches don't name.
     ("voxtral", "Voxtral"),
+    // Mistral's native streaming Voxtral 2602. Its processor detects the
+    // language itself; a hint is accepted by the engine but ignored.
+    ("voxtral_realtime", "Voxtral Realtime"),
 ];
 
 /// The header key a Parakeet with a language prompt (`target_lang`) carries:
@@ -74,12 +77,17 @@ fn declares_language_prompt(architecture: &str, header: &GgufHeader) -> bool {
         .is_some_and(|codes| !codes.is_empty())
 }
 
-/// Whether a family takes a language prompt: Parakeet, GigaAM, and Granite
-/// Speech's CTC heads don't (their catalog entries are the same) unless the
-/// file declares a language prompt ([`declares_language_prompt`]); the other
-/// families do.
+/// Whether a family takes a language hint: Parakeet, GigaAM, Granite
+/// Speech's CTC heads, and Voxtral Realtime do not. A file's own language
+/// prompt ([`declares_language_prompt`]) makes Parakeet or GigaAM take one; the
+/// other families do. Voxtral Realtime's processor is auto-detect only:
+/// transcribe.cpp accepts a hint and ignores it.
 fn takes_language_hint(architecture: &str, language_prompt: bool) -> bool {
-    language_prompt || !matches!(architecture, "parakeet" | "gigaam" | "granite_speech5_ctc")
+    language_prompt
+        || !matches!(
+            architecture,
+            "parakeet" | "gigaam" | "granite_speech5_ctc" | "voxtral_realtime"
+        )
 }
 
 /// Whether an import offers Auto: the header's lang_detect decides, except
@@ -401,7 +409,10 @@ fn build(id: CustomModelId, manifest: &Manifest) -> ModelDefinition {
         name: Cow::Owned(manifest.name.clone()),
         realtime: "Unknown",
         word_error_rate: None,
-        streams: false,
+        // Voxtral Realtime is a streaming family: its GGUF advertises
+        // `stt.capability.streaming`, and once loaded the engine confirms it
+        // through transcribe.cpp's capabilities and probes the stream.
+        streams: architecture == "voxtral_realtime",
         runtime: ModelRuntime::Gguf(Cow::Owned(artifact)),
         languages,
         accepts_language_hint: takes_language_hint(architecture, manifest.language_prompt),
@@ -664,7 +675,7 @@ fn profile(header: &GgufHeader, file_name: &str, types: TensorTypes) -> Result<P
         bail!(
             "its architecture is {architecture}, so it was made for another program. Hex runs \
              only GGUF files converted with transcribe.cpp (Parakeet, Whisper, Qwen3-ASR, \
-             Cohere Transcribe, SenseVoice, GigaAM, Granite Speech, or Voxtral); for a \
+             Cohere Transcribe, SenseVoice, GigaAM, Granite Speech, Voxtral, or Voxtral Realtime); for a \
              model in Hex's list, download it from the list instead"
         );
     }
@@ -1790,8 +1801,69 @@ mod tests {
         };
         let definition = build(CustomModelId::from_sha256(&manifest.sha256), &manifest);
         assert_eq!(definition.architecture(), Some("voxtral"));
+        assert!(!definition.streams);
         assert!(definition.accepts_language_hint);
         assert!(definition.supports_language(super::super::models::AUTO_LANGUAGE));
+        assert_eq!(
+            definition.vocabulary_use(),
+            super::super::models::VocabularyUse::None
+        );
+        assert!(!definition.reports_language());
+    }
+
+    #[test]
+    fn a_voxtral_realtime_file_imports_as_streaming_with_auto_and_no_language_hint() {
+        let header = gguf_header::tests::read_header(gguf(
+            &[
+                ("general.architecture", "voxtral_realtime"),
+                ("general.name", "Voxtral Mini 4B Realtime"),
+                ("stt.variant", "voxtral-mini-4b-realtime-2602"),
+            ],
+            &[(
+                "general.languages",
+                &[
+                    "en", "fr", "es", "de", "ru", "zh", "ja", "it", "pt", "nl", "ar", "hi", "ko",
+                ],
+            )],
+            &[
+                ("stt.capability.lang_detect", true),
+                ("stt.capability.streaming", true),
+            ],
+            &[("a", 8, 64)],
+        ));
+        let profile = profile(&header, "file", TensorTypes::STANDARD).unwrap();
+        assert_eq!(family(&profile.architecture), "Voxtral Realtime");
+        assert_eq!(profile.languages.len(), 13);
+        assert!(profile.detects_language);
+        assert!(!takes_language_hint(&profile.architecture, false));
+        let manifest = Manifest {
+            name: profile.name.clone(),
+            metadata_name: profile.name,
+            architecture: profile.architecture,
+            variant: profile.variant,
+            languages: profile.languages,
+            detects_language: profile.detects_language,
+            bytes: 1,
+            sha256: "5f".repeat(32),
+            source: "file".into(),
+            license: None,
+            repository: None,
+            imported_at: 0,
+            path: None,
+            origin: None,
+            k_quants: false,
+            language_prompt: profile.language_prompt,
+        };
+        let definition = build(CustomModelId::from_sha256(&manifest.sha256), &manifest);
+        assert_eq!(definition.architecture(), Some("voxtral_realtime"));
+        assert!(definition.streams);
+        assert!(!definition.accepts_language_hint);
+        assert!(definition.supports_language(super::super::models::AUTO_LANGUAGE));
+        assert_eq!(definition.runtime_language_hint("de"), None);
+        assert_eq!(
+            definition.runtime_language_hint(super::super::models::AUTO_LANGUAGE),
+            None
+        );
         assert_eq!(
             definition.vocabulary_use(),
             super::super::models::VocabularyUse::None

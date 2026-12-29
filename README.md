@@ -174,6 +174,10 @@ Settings' picker offers more, among others:
 - Whisper large-v3-turbo: almost any language, and it reads your vocabulary
 - Qwen3-ASR 0.6B: Chinese and 29 more, and it reads your vocabulary
 - Nemotron 3.5 ASR: writes while you talk, in 27 languages
+- Voxtral Mini 4B Realtime 2602: writes while you talk, in 13 languages. Add
+  the Q8_0 GGUF from
+  [handy-computer/Voxtral-Mini-4B-Realtime-2602-gguf](https://huggingface.co/handy-computer/Voxtral-Mini-4B-Realtime-2602-gguf)
+  with "Add model file…" in the picker
 - Granite Speech 5.0: IBM's model, seven languages, with punctuation
 - KoASR Nano 450M: Cohere 2.0 Nano, tuned for Korean mixed with English
 - one-language models: ivrit.ai Whisper for Hebrew, GigaAM v3 for Russian,
