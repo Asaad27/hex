@@ -409,10 +409,10 @@ fn build(id: CustomModelId, manifest: &Manifest) -> ModelDefinition {
         name: Cow::Owned(manifest.name.clone()),
         realtime: "Unknown",
         word_error_rate: None,
-        // Voxtral Realtime is a streaming family: its GGUF advertises
-        // `stt.capability.streaming`, and once loaded the engine confirms it
-        // through transcribe.cpp's capabilities and probes the stream.
-        streams: architecture == "voxtral_realtime",
+        // Voxtral Realtime's incremental stream graph is not yet fast enough
+        // for Hex's live-stream deadlines on Windows/Vulkan. Run it through
+        // Hex's measured full-clip path until that backend is fixed upstream.
+        streams: false,
         runtime: ModelRuntime::Gguf(Cow::Owned(artifact)),
         languages,
         accepts_language_hint: takes_language_hint(architecture, manifest.language_prompt),
@@ -1812,7 +1812,7 @@ mod tests {
     }
 
     #[test]
-    fn a_voxtral_realtime_file_imports_as_streaming_with_auto_and_no_language_hint() {
+    fn a_voxtral_realtime_file_imports_with_auto_and_no_language_hint() {
         let header = gguf_header::tests::read_header(gguf(
             &[
                 ("general.architecture", "voxtral_realtime"),
@@ -1856,8 +1856,12 @@ mod tests {
         };
         let definition = build(CustomModelId::from_sha256(&manifest.sha256), &manifest);
         assert_eq!(definition.architecture(), Some("voxtral_realtime"));
-        assert!(definition.streams);
+        assert!(!definition.streams);
         assert!(!definition.accepts_language_hint);
+        assert_eq!(
+            definition.auto_languages(),
+            super::super::definitions::AutoLanguages::None
+        );
         assert!(definition.supports_language(super::super::models::AUTO_LANGUAGE));
         assert_eq!(definition.runtime_language_hint("de"), None);
         assert_eq!(

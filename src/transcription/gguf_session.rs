@@ -255,9 +255,14 @@ impl OfflineGgufSession {
         let session = model.session_with(&options)?;
         let vocabulary = VocabularySlot::of(&model);
         let architecture = model.arch();
-        let supports_streaming = model
-            .capabilities()
-            .is_ok_and(|capabilities| capabilities.supports_streaming);
+        // Voxtral Realtime streams correctly through transcribe.cpp's own CLI,
+        // but its incremental graph misses Hex's finish deadline on
+        // Windows/Vulkan by minutes. Keep it on the full-clip path until that
+        // backend is fixed; skipping the probe also saves its long setup.
+        let supports_streaming = architecture != "voxtral_realtime"
+            && model
+                .capabilities()
+                .is_ok_and(|capabilities| capabilities.supports_streaming);
         Ok(Self {
             model,
             session: Some(session),
