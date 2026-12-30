@@ -101,7 +101,16 @@ fn session_options(device_type: transcribe_cpp::DeviceType) -> transcribe_cpp::S
                 ..Default::default()
             }
         }
-        _ => transcribe_cpp::SessionOptions::default(),
+        _ => transcribe_cpp::SessionOptions {
+            // CPU inference is usually fastest below the logical-core count.
+            // Keep the library's automatic choice unless tuning says otherwise.
+            n_threads: std::env::var("HEX_CPU_THREADS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .filter(|threads| *threads > 0)
+                .unwrap_or(0),
+            ..Default::default()
+        },
     }
 }
 

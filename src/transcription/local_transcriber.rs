@@ -541,6 +541,10 @@ impl LocalTranscriber {
                 TimestampKind::Segment
             },
             language,
+            spec_k_drafts: std::env::var("HEX_SPEC_K_DRAFTS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(-1),
             ..Default::default()
         };
         let device_label = format!("{} ({})", device.description, device.kind);
@@ -1153,26 +1157,12 @@ pub(crate) struct ModelSwap {
     state: SwapState,
 }
 
-/// Voxtral Realtime's processor auto-detects the language and ignores Hex's
-/// language choice. Keep the reload bookkeeping on one canonical selection so
-/// changing only the picker's language never loads a second 4.7 GB copy (or
-/// aborts a dictation behind one) on a card that can hold only one.
-fn normalized_swap_selection(mut selection: TranscriptionSelection) -> TranscriptionSelection {
-    let architecture = crate::transcription::models::definition(selection.model).architecture();
-    normalize_swap_language(architecture, &mut selection.language);
-    selection
-}
-
-fn normalize_swap_language(architecture: Option<&str>, language: &mut String) {
-    if architecture == Some("voxtral_realtime") && language != "en" {
-        *language = "en".into();
-    }
-}
-
 impl ModelSwap {
     pub(crate) fn new(loaded: &TranscriptionSelection) -> Self {
         Self {
-            loaded: normalized_swap_selection(super::custom_models::runnable(loaded)),
+            loaded: super::custom_models::normalized_swap_selection(
+                super::custom_models::runnable(loaded),
+            ),
             device: device(),
             state: SwapState::Idle,
         }
@@ -1257,7 +1247,9 @@ impl ModelSwap {
     ) {
         // An import that can't run stays saved; the listener runs the
         // default model meanwhile.
-        let selection = normalized_swap_selection(super::custom_models::runnable(selection));
+        let selection = super::custom_models::normalized_swap_selection(
+            super::custom_models::runnable(selection),
+        );
         let next_device = device();
         if (&selection, next_device) == self.target() {
             return;
@@ -1517,11 +1509,14 @@ mod model_swap_tests {
     #[test]
     fn voxtral_realtime_ignores_a_language_only_selection_change() {
         let mut language = "ar".to_owned();
-        normalize_swap_language(Some("voxtral_realtime"), &mut language);
+        super::super::custom_models::normalize_swap_language(
+            Some("voxtral_realtime"),
+            &mut language,
+        );
         assert_eq!(language, "en");
 
         let mut language = "de".to_owned();
-        normalize_swap_language(Some("whisper"), &mut language);
+        super::super::custom_models::normalize_swap_language(Some("whisper"), &mut language);
         assert_eq!(
             language, "de",
             "a hinted family reloads for its new language"

@@ -178,7 +178,10 @@ Settings' picker offers more, among others:
   Q8_0 GGUF from
   [handy-computer/Voxtral-Mini-4B-Realtime-2602-gguf](https://huggingface.co/handy-computer/Voxtral-Mini-4B-Realtime-2602-gguf)
   with "Add model file…" in the picker. This fork uses Hex's full-clip path
-  for it while its Windows/Vulkan live stream is unreliable.
+  for it while its Windows/Vulkan live stream is unreliable. The Q4_K_M build
+  with Labs › Smaller model files on is about five times faster than Q8_0 on
+  CPU. On a 16-core i9-12900KF, `HEX_CPU_THREADS=12` and
+  `HEX_SPEC_K_DRAFTS=2` were the fastest settings.
 - Granite Speech 5.0: IBM's model, seven languages, with punctuation
 - KoASR Nano 450M: Cohere 2.0 Nano, tuned for Korean mixed with English
 - one-language models: ivrit.ai Whisper for Hebrew, GigaAM v3 for Russian,

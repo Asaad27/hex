@@ -581,6 +581,24 @@ pub fn runnable(selection: &TranscriptionSelection) -> TranscriptionSelection {
     }
 }
 
+/// Voxtral Realtime's processor auto-detects the language and ignores Hex's
+/// language choice. Keep the reload bookkeeping on one canonical selection so
+/// changing only the picker's language never loads a second 4.7 GB copy (or
+/// aborts a dictation behind one) on a card that can hold only one.
+pub(crate) fn normalized_swap_selection(
+    mut selection: TranscriptionSelection,
+) -> TranscriptionSelection {
+    let architecture = super::models::definition(selection.model).architecture();
+    normalize_swap_language(architecture, &mut selection.language);
+    selection
+}
+
+pub(crate) fn normalize_swap_language(architecture: Option<&str>, language: &mut String) {
+    if architecture == Some("voxtral_realtime") && language != "en" {
+        *language = "en".into();
+    }
+}
+
 /// The model the listener runs in place of an import that can't: the one
 /// recommended for the system language when it is downloaded, else the
 /// first downloaded catalog model, so the fallback never waits on a
